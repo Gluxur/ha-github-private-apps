@@ -9,7 +9,7 @@ A Home Assistant custom integration (Marketplace/HACS, domain `github_private_ap
 ## Commands
 
 ```bash
-pip install -r requirements_test.txt   # pytest, pytest-aiohttp, aiohttp — no homeassistant
+pip install -r requirements_test.txt   # pytest, aiohttp, aiohasupervisor — no homeassistant
 pytest                                 # all tests (asyncio_mode = auto, see pytest.ini)
 pytest tests/test_relay.py::test_rejections   # single test
 ```
@@ -18,7 +18,7 @@ CI (`.github/workflows/validate.yml`) runs HACS validation, hassfest and pytest 
 
 `.github/workflows/zizmor.yml` audits the workflows with zizmor (SARIF to code scanning) and `.github/dependabot.yml` updates actions and pip test deps weekly. Pin every action by commit SHA with a `# vX.Y.Z` comment and keep `persist-credentials: false` on checkout; check locally with `uvx zizmor --pedantic .github/`.
 
-Home Assistant is **not** installed in the test environment. Only `relay.py` is tested: the test loads it by file path (`importlib`), bypassing the package `__init__.py` which imports `homeassistant`. Keep `relay.py` free of Home Assistant and relative imports. Other modules can only be syntax-checked locally (`python -m py_compile`).
+Home Assistant is **not** installed in the test environment. Only `relay.py` and `supervisor.py` are tested: the tests load them by file path (`importlib`), bypassing the package `__init__.py` which imports `homeassistant`. Keep both files free of Home Assistant and relative imports. Other modules can only be syntax-checked locally (`python -m py_compile`).
 
 ## Architecture
 
@@ -33,7 +33,7 @@ Supervisor --git--> http://172.30.32.1:48123/<relay_secret>/owner/repo.git  (rel
 - `__init__.py` — entry setup: validates the token (`ConfigEntryAuthFailed` on 401), starts the relay, then syncs the Supervisor: sets the `ghcr.io` registry credential (`_sync_registry`) and adds missing store repositories (`_sync_repositories`). Options changes reload the entry, which re-syncs. `async_remove_entry` removes store repos (unless apps from them are still installed) and the ghcr.io credential it owns; if any app remains installed the credential is kept and a persistent notification says so.
 - `config_flow.py` — device flow (background `_login_task` polling, shown with `async_show_progress`) or pasted token, then repository selection (must contain `repository.yaml|yml|json`). Reauth keeps `relay_secret`. The options flow adds/removes repos; removal is refused while apps from the repo are installed.
 - `github.py` — device flow + small REST client. Errors surface as `GitHubError` / `GitHubAuthError` (401).
-- `supervisor.py` — direct REST calls to the Supervisor using the `SUPERVISOR` / `SUPERVISOR_TOKEN` env vars (deliberately not the `hassio` integration internals). Errors surface as `SupervisorError`.
+- `supervisor.py` — thin wrapper around the client from `hassio.get_supervisor_client(hass)` (built by `supervisor_client()` in `__init__.py`). Never call the Supervisor with `SUPERVISOR_TOKEN`: deprecated, stops working in HA 2027.6. It uses the library's private `_client` because the public API has no `/docker/registries` and no custom timeout. Errors surface as `SupervisorError`.
 
 ## Invariants (do not break)
 

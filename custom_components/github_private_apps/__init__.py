@@ -13,11 +13,13 @@ from dataclasses import dataclass
 import logging
 
 from homeassistant.components import persistent_notification
+from homeassistant.components.hassio import get_supervisor_client
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.hassio import is_hassio
 
 from .const import (
     CONF_LOGIN,
@@ -54,12 +56,19 @@ def relay_url(secret: str, full_name: str) -> str:
     return f"http://{RELAY_HOST}:{RELAY_PORT}/{secret}/{full_name}.git"
 
 
+def supervisor_client(hass: HomeAssistant) -> SupervisorClient:
+    """Return a client using Home Assistant's own Supervisor connection."""
+    if not is_hassio(hass):
+        raise SupervisorError("No Supervisor available")
+    return SupervisorClient(get_supervisor_client(hass))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: GitHubPrivateAppsConfigEntry) -> bool:
     """Start the relay and make the Supervisor match the configuration."""
     session = async_get_clientsession(hass)
 
     try:
-        supervisor = SupervisorClient(session)
+        supervisor = supervisor_client(hass)
     except SupervisorError as err:
         raise ConfigEntryNotReady(str(err)) from err
 
@@ -129,7 +138,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: GitHubPrivateAppsConfig
     """
     ir.async_delete_issue(hass, DOMAIN, "registry_conflict")
     try:
-        supervisor = SupervisorClient(async_get_clientsession(hass))
+        supervisor = supervisor_client(hass)
     except SupervisorError as err:
         _LOGGER.warning("Could not clean up the Supervisor: %s", err)
         return

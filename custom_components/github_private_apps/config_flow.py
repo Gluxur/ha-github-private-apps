@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-import os
 import secrets
 from typing import Any
 
@@ -19,6 +18,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
@@ -28,7 +28,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from . import relay_url, store_slugs
+from . import relay_url, store_slugs, supervisor_client
 from .const import (
     CONF_CLIENT_ID,
     CONF_LOGIN,
@@ -41,7 +41,7 @@ from .const import (
     READONLY_DOCS_URL,
 )
 from .github import DeviceCode, GitHubAuthError, GitHubClient, GitHubDeviceFlow, GitHubError
-from .supervisor import SupervisorClient, SupervisorError
+from .supervisor import SupervisorError
 
 
 def _repo_selector(options: list[str]) -> SelectSelector:
@@ -92,7 +92,7 @@ class GitHubPrivateAppsConfigFlow(ConfigFlow, domain=DOMAIN):
         return GitHubPrivateAppsOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if not os.environ.get("SUPERVISOR"):
+        if not is_hassio(self.hass):
             return self.async_abort(reason="no_supervisor")
         return self.async_show_menu(
             step_id="user",
@@ -327,7 +327,7 @@ class GitHubPrivateAppsOptionsFlow(OptionsFlow):
         if user_input is not None:
             chosen: list[str] = user_input.get(CONF_REPOSITORIES, [])
             try:
-                supervisor = SupervisorClient(async_get_clientsession(self.hass))
+                supervisor = supervisor_client(self.hass)
                 installed = await supervisor.installed_addons()
                 secret = self.config_entry.data[CONF_RELAY_SECRET]
                 store = await store_slugs(supervisor)
